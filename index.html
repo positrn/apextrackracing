@@ -428,7 +428,7 @@
     </div>
 
     <!-- Edge-Aligned Touch Controls with Expanded Middle Action Bar -->
-    <div id="sprint-controls" class="w-full flex items-center justify-between gap-2.5 sm:gap-3.5 px-2 sm:px-3 pointer-events-auto">
+        <div id="sprint-controls" class="w-full flex items-center justify-between gap-2.5 sm:gap-3.5 px-5 sm:px-7 pointer-events-auto">
       <button id="tap-left" class="tap-btn w-[27%] sm:w-[24%] max-w-[235px] min-w-[106px] py-5 sm:py-6 rounded-2xl text-base sm:text-xl font-black text-white tracking-wide flex items-center justify-center shrink-0">
         <span>LEFT STEP</span>
       </button>
@@ -5248,12 +5248,22 @@ function bindUIEvents() {
   const btnAction = document.getElementById('btn-action');
 
   const activePointers = { L: new Set(), R: new Set() };
+  const pressAnimTimers = { L: null, R: null };
 
   function bindSprintButton(el, side) {
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       activePointers[side].add(e.pointerId);
       handleSprintPress(side);
+
+      // Keep press animation visible for at least 75ms on rapid taps
+      if (raceState === 'RUNNING') {
+        clearTimeout(pressAnimTimers[side]);
+        el.classList.add('pressed');
+        pressAnimTimers[side] = setTimeout(() => {
+          if (activePointers[side].size === 0) el.classList.remove('pressed');
+        }, 75);
+      }
     });
 
     const releasePointer = (e) => {
@@ -5264,9 +5274,9 @@ function bindUIEvents() {
       }
     };
 
-    el.addEventListener('pointerup', releasePointer);
-    el.addEventListener('pointercancel', releasePointer);
-    el.addEventListener('pointerleave', releasePointer);
+    // Listen on window so lifted fingers are always cleared even if they drift off-button
+    window.addEventListener('pointerup', releasePointer);
+    window.addEventListener('pointercancel', releasePointer);
   }
 
   bindSprintButton(tapL, 'L');
