@@ -1391,7 +1391,6 @@ function executeGachaPull(count) {
       updateFooterSummary();
       switchSetupTab('race');
       showToast(`Equipped ${picked.name} for ${activeEvent.name}`);
-      showToast(`Equipped ${picked.name} for ${activeEvent.name}`);
     });
   });
 }
@@ -3166,19 +3165,6 @@ function createRunnerMesh(athlete, isPlayer, isOfficial = false, ringColorHex = 
     rightLeg: rLeg.hip, rightKnee: rLeg.knee, rightAnkle: rLeg.ankle,
     baton: rArm.baton
   };
-  if (ringColorHex && !isOfficial) {
-    const ringGeo = new THREE.RingGeometry(0.42, 0.62, 32);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(ringColorHex),
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.92
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.03;
-    root.add(ring);
-  }
   return root;
 }
 
@@ -5566,8 +5552,16 @@ const AccountAuth = {
   mode: 'local',
 
   async sha256(str) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
-    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
   },
 
   init() {
@@ -6344,6 +6338,66 @@ const MP = {
   }
 };
 
+// ============================================================================
+// 15. APP ICON / MANIFEST GENERATOR, RENDER LOOP & BOOTSTRAP
+// ============================================================================
+function initAppIconAndManifest() {
+  try {
+    const svgLink = document.getElementById('app-favicon-svg');
+    const pngLink = document.getElementById('app-icon-png');
+    const appleLink = document.getElementById('app-apple-icon');
+    const applePreLink = document.getElementById('app-apple-icon-pre');
+    const manifestLink = document.getElementById('app-manifest');
+    if (!svgLink || !svgLink.href) return;
+
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, 512, 512);
+        const pngDataUrl = c.toDataURL('image/png');
+
+        if (pngLink) pngLink.href = pngDataUrl;
+        if (appleLink) appleLink.href = pngDataUrl;
+        if (applePreLink) applePreLink.href = pngDataUrl;
+
+        if (manifestLink && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+          const manifest = {
+            name: 'Apex Track 3D — Olympic & Indoor Sprinting Simulator',
+            short_name: 'Apex Track 3D',
+            start_url: '.',
+            display: 'standalone',
+            background_color: '#141923',
+            theme_color: '#141923',
+            icons: [{ src: pngDataUrl, sizes: '512x512', type: 'image/png' }]
+          };
+          const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+          manifestLink.href = URL.createObjectURL(blob);
+        }
+      } catch {}
+    };
+    img.src = svgLink.href;
+  } catch {}
+}
+
+let lastFrameTime = performance.now();
+
+function animate(now = performance.now()) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+  lastFrameTime = now;
+
+  if (!scene || !camera || !renderer) return;
+
+  updateSimulation(dt);
+  focusCameraOnPlayer(false);
+  updateHudLive();
+  renderer.render(scene, camera);
+}
+
 window.onload = function () {
   initAppIconAndManifest();
   initThreeWorld();
@@ -6359,24 +6413,8 @@ window.onload = function () {
   AccountAuth.init();
   MP.init();
   setupRaceScene();
+  lastFrameTime = performance.now();
   animate();
-};
-window.onload = function () {
-  initAppIconAndManifest(); 
-  initThreeWorld();
-  ensureEligibleSelections();
-  updateCreditsUI();
-  renderEventGrid();
-  renderCompLevelUI();
-  renderRelayLineupPanel();
-  renderTrackCosmeticGrid();
-  renderAthleteList();
-  updateFooterSummary();
-  bindUIEvents();
-  AccountAuth.init();
-  MP.init();
-  setupRaceScene();
-  animate();                
 };
 </script>
 </body>
