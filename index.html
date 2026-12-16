@@ -887,12 +887,12 @@ let activeCompLevel = 5;
 const LACTIC_PROFILES = {
   ALACTIC:    { sweetSpot: [9.5, 12.5], fingerFatigueRate: 0.013, lacticRate: 0.12, overtapPenalty: 0.07, lacticSpeedImpact: 0.006 },
   SHORT:      { sweetSpot: [8.5, 11.5], fingerFatigueRate: 0.018, lacticRate: 0.23, overtapPenalty: 0.11, lacticSpeedImpact: 0.009 },
-  GLYCOLYTIC: { sweetSpot: [7.2,  9.8], fingerFatigueRate: 0.022, lacticRate: 0.34, overtapPenalty: 0.16, lacticSpeedImpact: 0.013 },
-  ENDURANCE:  { sweetSpot: [6.4,  8.8], fingerFatigueRate: 0.024, lacticRate: 0.39, overtapPenalty: 0.20, lacticSpeedImpact: 0.016 },
-  LACTIC_MAX: { sweetSpot: [5.8,  8.0], fingerFatigueRate: 0.027, lacticRate: 0.44, overtapPenalty: 0.24, lacticSpeedImpact: 0.019 },
+    GLYCOLYTIC: { sweetSpot: [7.0,  9.6], fingerFatigueRate: 0.014, lacticRate: 0.17, overtapPenalty: 0.14, lacticSpeedImpact: 0.007 },
+  ENDURANCE:  { sweetSpot: [6.2,  8.6], fingerFatigueRate: 0.013, lacticRate: 0.16, overtapPenalty: 0.16, lacticSpeedImpact: 0.007 },
+  LACTIC_MAX: { sweetSpot: [5.6,  7.8], fingerFatigueRate: 0.012, lacticRate: 0.15, overtapPenalty: 0.18, lacticSpeedImpact: 0.007 },
   RELAY_S:    { sweetSpot: [8.4, 11.2], fingerFatigueRate: 0.017, lacticRate: 0.22, overtapPenalty: 0.11, lacticSpeedImpact: 0.009 },
-  RELAY_M:    { sweetSpot: [7.0,  9.6], fingerFatigueRate: 0.021, lacticRate: 0.32, overtapPenalty: 0.15, lacticSpeedImpact: 0.013 },
-  RELAY_L:    { sweetSpot: [5.8,  8.0], fingerFatigueRate: 0.026, lacticRate: 0.42, overtapPenalty: 0.22, lacticSpeedImpact: 0.018 }
+  RELAY_M:    { sweetSpot: [6.8,  9.4], fingerFatigueRate: 0.014, lacticRate: 0.17, overtapPenalty: 0.14, lacticSpeedImpact: 0.007 },
+  RELAY_L:    { sweetSpot: [5.6,  7.8], fingerFatigueRate: 0.012, lacticRate: 0.15, overtapPenalty: 0.18, lacticSpeedImpact: 0.007 }
 };
 
 // ============================================================================
@@ -4135,13 +4135,15 @@ function updateSimulation(dt) {
           ? (0.98 + (style.topEndMult - 1.0) * 0.65)
           : (0.97 + (style.lateFadeMult - 1.0) * 0.75);
 
-      const lacticPenalty = Math.min(0.20, Math.max(0, r.lactic - 3.0) * profile.lacticSpeedImpact * (1.26 - ath.lacticTol / 128));
-      const fatiguePenalty = (r.fatigue / 100) * 0.10;
+      // Lactic only slows you down once it crosses 5.5 mmol/L (punishes over-tapping, not steady pacing)
+      const lacticPenalty = Math.min(0.12, Math.max(0, r.lactic - 5.5) * profile.lacticSpeedImpact * (1.22 - ath.lacticTol / 130));
+      const fatiguePenalty = (r.fatigue / 100) * 0.055;
 
-      const playerSpeedScale = 1; // Lower by 0.01–0.02 if still too fast, raise if too slow
+      // Keep 60m/100m at 0.985, give 200m+ a small boost to offset sustained lactic/fatigue
+      const playerSpeedScale = curLegDist >= 200 ? 1.03 : 0.985;
       const targetSpeed = Math.max(
         0,
-        calPeakSpeed * playerSpeedScale * phaseMult * cadenceEff * Math.max(0.68, 1 - lacticPenalty - fatiguePenalty)
+        calPeakSpeed * playerSpeedScale * phaseMult * cadenceEff * Math.max(0.82, 1 - lacticPenalty - fatiguePenalty)
       );
 
       // Explosive block drive acceleration (0-14m) transitioning into top-end build (14-55m)
