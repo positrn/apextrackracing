@@ -4138,7 +4138,7 @@ function updateSimulation(dt) {
       const lacticPenalty = Math.min(0.20, Math.max(0, r.lactic - 3.0) * profile.lacticSpeedImpact * (1.26 - ath.lacticTol / 128));
       const fatiguePenalty = (r.fatigue / 100) * 0.10;
 
-      const playerSpeedScale = 0.94; // Lower by 0.01–0.02 if still too fast, raise if too slow
+      const playerSpeedScale = 0.985; // Lower by 0.01–0.02 if still too fast, raise if too slow
       const targetSpeed = Math.max(
         0,
         calPeakSpeed * playerSpeedScale * phaseMult * cadenceEff * Math.max(0.68, 1 - lacticPenalty - fatiguePenalty)
