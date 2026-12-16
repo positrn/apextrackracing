@@ -740,7 +740,7 @@
         </div>
       </div>
 <!-- ONLINE MULTIPLAYER VIEW -->
-        <div id="online-mp-view" class="hidden space-y-4">
+        <div id="online-mp-view" class="hidden flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           <!-- Account & Google Quick-Link Bar -->
           <div class="rounded-2xl bg-slate-950/70 border border-white/10 p-3 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2.5">
@@ -771,9 +771,12 @@
           <!-- Room Creation / Join Controls -->
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <div class="rounded-2xl bg-slate-950/70 border border-white/10 p-3.5 space-y-3">
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-2">
                 <div class="text-xs font-black uppercase tracking-wider text-rose-300">Room Lobby (Individual Events)</div>
-                <span id="mp-room-badge" class="text-[10px] font-mono-num px-2 py-0.5 rounded bg-slate-800 text-slate-300">OFFLINE</span>
+                <div class="flex items-center gap-1.5">
+                  <span id="mp-room-badge" class="text-[10px] font-mono-num px-2 py-0.5 rounded bg-slate-800 text-slate-300">OFFLINE</span>
+                  <button id="btn-mp-copy" type="button" class="hidden ui-btn text-[10px] font-bold px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-white">Copy</button>
+                </div>
               </div>
 
               <div class="flex flex-wrap gap-2">
@@ -801,10 +804,15 @@
                 <div id="mp-color-grid" class="grid grid-cols-10 gap-1.5"></div>
               </div>
 
-              <!-- Host Start Button -->
-              <button id="btn-mp-start" type="button" class="hidden w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wide">
-                Start Online Heat (+25% TC Bonus)
-              </button>
+              <!-- Ready & Host Start Controls -->
+              <div class="space-y-2">
+                <button id="btn-mp-ready" type="button" class="hidden w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs uppercase tracking-wide">
+                  Ready Up
+                </button>
+                <button id="btn-mp-start" type="button" class="hidden w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black text-xs uppercase tracking-wide">
+                  Start Online Heat (+25% TC Bonus)
+                </button>
+              </div>
             </div>
 
             <!-- Live Room Roster + Clickable Athlete Tile Picker -->
@@ -3486,7 +3494,9 @@ function setupRaceScene(onlineLanes = null) {
           isRemoteHuman: !!(entry.isHuman && !isLocal),
           mpPeerId: entry.peerId || null,
           displayName: entry.name || null,
-          ringColorHex: entry.colorHex || null
+          ringColorHex: entry.colorHex || null,
+          aiTargetFinishTime: entry.aiTargetFinishTime || null,
+          aiReact: entry.aiReact || null
         };
       })
     : Array.from({ length: numLanes }, (_, l) => ({
@@ -3494,12 +3504,12 @@ function setupRaceScene(onlineLanes = null) {
         laneIdx: l,
         isPlayer: l === playerLane,
         isRemoteHuman: false,
-        mpPeerId: entry.peerId || null,
-        displayName: entry.name || null,
-        ringColorHex: entry.colorHex || null,
-        aiTargetFinishTime: entry.aiTargetFinishTime || null,
-        aiReact: entry.aiReact || null
-       };
+        mpPeerId: null,
+        displayName: null,
+        ringColorHex: null,
+        aiTargetFinishTime: null,
+        aiReact: null
+      }));
 
   runners = spawnSpecs.map((spec) => {
     const { ath, laneIdx, isPlayer } = spec;
@@ -4016,7 +4026,7 @@ function handleSprintRelease(side) {
     playerRunner.isDQ = true;
     playerRunner.finishTime = 9999.99;
     playerRunner.speed = 0;
-    MP.markPeerDQ(MP.myId);
+    MP.sendLocalFalseStart();
     showBanner('FALSE START — DQ', 'Waiting for remaining sprinters to finish...', 0);
     return;
   }
@@ -5650,6 +5660,7 @@ const MP = {
   players: [], // [{ peerId, name, athleteId, colorHex, lane, ready, blocksReady, finished, dq, finishTime, reactionTime }]
   selectedEventId: '100m',
   fillWithAi: true,
+  selectedColorHex: PLAYER_COLOR_PALETTE[0].hex,
   lastSendMs: 0,
   waitingForResults: false,
   connectTimer: null,
@@ -5668,8 +5679,7 @@ const MP = {
   },
 
   init() {
-    this.populateEventSelect();
-    this.renderOnlineAthleteGrid();
+    this.renderUI();
 
     document.getElementById('btn-mp-host')?.addEventListener('click', () => this.hostRoom());
     document.getElementById('btn-mp-join')?.addEventListener('click', () => this.joinRoom());
@@ -5679,22 +5689,16 @@ const MP = {
       navigator.clipboard?.writeText(this.roomCode).catch(() => {});
       showToast(`Room code ${this.roomCode} copied!`);
     });
-    document.getElementById('mp-event-select')?.addEventListener('change', (e) => {
-      if (!this.isHost) return;
-      this.selectedEventId = e.target.value;
-      this.broadcastLobby();
-    });
     document.getElementById('mp-fill-ai')?.addEventListener('change', (e) => {
-      if (!this.isHost) return;
       this.fillWithAi = e.target.checked;
-      this.broadcastLobby();
+      if (this.inRoom && this.isHost) this.broadcastLobby();
     });
     document.getElementById('btn-mp-ready')?.addEventListener('click', () => this.toggleReady());
     document.getElementById('btn-mp-start')?.addEventListener('click', () => this.hostStartHeat());
   },
 
   setStatus(text) {
-    const el = document.getElementById('mp-room-code-display');
+    const el = document.getElementById('mp-room-badge');
     if (el) el.textContent = text;
   },
 
@@ -5709,11 +5713,86 @@ const MP = {
     }
   },
 
-  populateEventSelect() {
-    const sel = document.getElementById('mp-event-select');
-    if (!sel) return;
-    sel.innerHTML = EVENTS.map(ev => `<option value="${ev.id}">${ev.name}</option>`).join('');
-    sel.value = this.selectedEventId;
+  renderUI() {
+    this.renderEventGrid();
+    this.renderColorGrid();
+    this.renderOnlineAthleteGrid();
+    this.renderLobby();
+  },
+
+  renderEventGrid() {
+    const grid = document.getElementById('mp-event-grid');
+    if (!grid) return;
+    const individualEvents = EVENTS.filter(ev => !ev.isRelay);
+    const canPick = !this.inRoom || this.isHost;
+
+    grid.innerHTML = individualEvents.map(ev => {
+      const sel = ev.id === this.selectedEventId;
+      return `<button type="button" data-mpev="${ev.id}" ${canPick ? '' : 'disabled'} class="px-2 py-1.5 rounded-lg border text-[11px] font-bold transition ${
+        sel
+          ? 'bg-rose-600 border-rose-400 text-white'
+          : 'bg-slate-900/80 border-white/10 text-slate-300 hover:border-white/30'
+      } ${canPick ? '' : 'opacity-60 cursor-not-allowed'}">${ev.name}</button>`;
+    }).join('');
+
+    grid.querySelectorAll('[data-mpev]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!canPick) return;
+        this.selectedEventId = btn.dataset.mpev;
+        this.renderEventGrid();
+        if (this.inRoom && this.isHost) this.broadcastLobby();
+      });
+    });
+  },
+
+  renderColorGrid() {
+    const grid = document.getElementById('mp-color-grid');
+    if (!grid) return;
+    const myIdx = this.players.findIndex(p => p.peerId === this.myId);
+    const takenByEarlier = new Set(
+      this.players
+        .filter((p, idx) => p.peerId !== this.myId && (myIdx === -1 || idx < myIdx))
+        .map(p => p.colorHex)
+    );
+    const activeHex = myIdx >= 0 ? this.players[myIdx].colorHex : this.selectedColorHex;
+
+    grid.innerHTML = PLAYER_COLOR_PALETTE.map(c => {
+      const isSelected = activeHex === c.hex;
+      const isLocked = takenByEarlier.has(c.hex);
+      return `<button type="button" data-mpcol="${c.hex}" title="${c.name}${isLocked ? ' (Taken)' : ''}" ${isLocked ? 'disabled' : ''}
+        class="h-6 rounded-md border-2 transition ${isSelected ? 'border-white scale-110' : 'border-transparent'} ${isLocked ? 'opacity-25 cursor-not-allowed' : 'hover:scale-105'}"
+        style="background:${c.hex}"></button>`;
+    }).join('');
+
+    grid.querySelectorAll('[data-mpcol]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const hex = btn.dataset.mpcol;
+        this.selectedColorHex = hex;
+        const av = document.getElementById('auth-avatar');
+        if (av) av.style.borderColor = hex;
+        if (this.inRoom) {
+          if (this.isHost) {
+            const me = this.players.find(p => p.peerId === this.myId);
+            if (me) { me.colorHex = hex; this.broadcastLobby(); }
+          } else {
+            this.safeSend(this.conns.get('host'), { type: 'SET_COLOR', colorHex: hex });
+          }
+        } else {
+          this.renderColorGrid();
+        }
+      });
+    });
+  },
+
+  broadcastProfile() {
+    if (!this.inRoom) return;
+    const name = AccountAuth.getDisplayName();
+    if (this.isHost) {
+      const me = this.players.find(p => p.peerId === this.myId);
+      if (me) { me.name = name; this.broadcastLobby(); }
+    } else {
+      this.safeSend(this.conns.get('host'), { type: 'SET_PROFILE', name });
+    }
   },
 
   renderOnlineAthleteGrid() {
@@ -5771,7 +5850,7 @@ const MP = {
         peerId: id,
         name: AccountAuth.getDisplayName(),
         athleteId: selectedAthlete.id,
-        colorHex: this.RING_COLORS[0],
+        colorHex: this.selectedColorHex || PLAYER_COLOR_PALETTE[0].hex,
         lane: 0,
         ready: true,
         blocksReady: false,
@@ -5839,7 +5918,8 @@ const MP = {
         this.safeSend(conn, {
           type: 'JOIN',
           name: AccountAuth.getDisplayName(),
-          athleteId: selectedAthlete.id
+          athleteId: selectedAthlete.id,
+          colorHex: this.selectedColorHex
         });
         showToast(`Connected to Room ${code}`);
       });
@@ -5880,18 +5960,31 @@ const MP = {
     this.myId = '';
     this.players = [];
     this.waitingForResults = false;
-    document.getElementById('mp-entry-panel')?.classList.remove('hidden');
-    document.getElementById('mp-lobby-panel')?.classList.add('hidden');
+    this.setStatus('OFFLINE');
+    this.syncRoomControls();
+    this.renderLobby();
     if (!silent) {
-      const activeTab = document.getElementById('panel-online')?.classList.contains('hidden') ? 'race' : 'online';
+      const activeTab = document.getElementById('online-mp-view')?.classList.contains('hidden') ? 'race' : 'online';
       updateOfflineLaunchLock(activeTab);
     }
   },
 
+  syncRoomControls() {
+    document.getElementById('btn-mp-leave')?.classList.toggle('hidden', !this.inRoom);
+    document.getElementById('btn-mp-copy')?.classList.toggle('hidden', !this.inRoom);
+    document.getElementById('btn-mp-ready')?.classList.toggle('hidden', !this.inRoom);
+    document.getElementById('btn-mp-start')?.classList.toggle('hidden', !(this.inRoom && this.isHost));
+    const hostBtn = document.getElementById('btn-mp-host');
+    const joinBtn = document.getElementById('btn-mp-join');
+    const codeInp = document.getElementById('mp-join-code');
+    if (hostBtn) hostBtn.disabled = this.inRoom;
+    if (joinBtn) joinBtn.disabled = this.inRoom;
+    if (codeInp) codeInp.disabled = this.inRoom;
+  },
+
   showLobbyUI() {
-    document.getElementById('mp-entry-panel')?.classList.add('hidden');
-    document.getElementById('mp-lobby-panel')?.classList.remove('hidden');
-    this.renderOnlineAthleteGrid();
+    this.syncRoomControls();
+    this.renderUI();
     updateOfflineLaunchLock('online');
   },
 
@@ -5902,7 +5995,15 @@ const MP = {
   },
 
   broadcastLobby() {
-    this.players.forEach((p, idx) => { p.lane = idx; p.colorHex = this.RING_COLORS[idx % this.RING_COLORS.length]; });
+    const usedColors = new Set();
+    this.players.forEach((p, idx) => {
+      p.lane = idx;
+      if (!p.colorHex || usedColors.has(p.colorHex)) {
+        const free = PLAYER_COLOR_PALETTE.find(c => !usedColors.has(c.hex));
+        p.colorHex = free ? free.hex : PLAYER_COLOR_PALETTE[idx % PLAYER_COLOR_PALETTE.length].hex;
+      }
+      usedColors.add(p.colorHex);
+    });
     this.broadcast({
       type: 'LOBBY_STATE',
       eventId: this.selectedEventId,
@@ -5928,7 +6029,7 @@ const MP = {
           peerId: conn.peer,
           name: (msg.name || 'Sprinter').slice(0, 18),
           athleteId: Number(msg.athleteId) || selectedAthlete.id,
-          colorHex: this.RING_COLORS[this.players.length % this.RING_COLORS.length],
+          colorHex: msg.colorHex || null,
           lane: this.players.length,
           ready: false,
           blocksReady: false,
@@ -5945,6 +6046,18 @@ const MP = {
     } else if (msg.type === 'SET_READY') {
       const p = this.players.find(x => x.peerId === conn.peer);
       if (p) { p.ready = !!msg.ready; this.broadcastLobby(); }
+    } else if (msg.type === 'SET_PROFILE') {
+      const p = this.players.find(x => x.peerId === conn.peer);
+      if (p && msg.name) { p.name = String(msg.name).slice(0, 18); this.broadcastLobby(); }
+    } else if (msg.type === 'SET_COLOR') {
+      const idx = this.players.findIndex(x => x.peerId === conn.peer);
+      if (idx >= 0 && msg.colorHex) {
+        const takenEarlier = this.players.slice(0, idx).some(x => x.colorHex === msg.colorHex);
+        if (!takenEarlier) {
+          this.players[idx].colorHex = msg.colorHex;
+          this.broadcastLobby();
+        }
+      }
     } else if (msg.type === 'BLOCKS_READY') {
       const p = this.players.find(x => x.peerId === conn.peer);
       if (p) p.blocksReady = msg.ready !== false;
@@ -6016,38 +6129,45 @@ const MP = {
   },
 
   renderLobby() {
-    if (!this.inRoom) return;
-    this.setStatus(this.roomCode || '...');
-    const evSel = document.getElementById('mp-event-select');
-    const aiChk = document.getElementById('mp-fill-ai');
-    if (evSel) { evSel.value = this.selectedEventId; evSel.disabled = !this.isHost; }
-    if (aiChk) { aiChk.checked = this.fillWithAi; aiChk.disabled = !this.isHost; }
-
+    this.syncRoomControls();
     const ev = EVENTS.find(e => e.id === this.selectedEventId) || EVENTS[0];
-    const countEl = document.getElementById('mp-player-count');
-    if (countEl) countEl.textContent = `${this.players.length} / ${ev.lanes} Players`;
-
-    const listEl = document.getElementById('mp-player-list');
-    if (listEl) {
-      listEl.innerHTML = this.players.map((p, i) => {
-        const ath = ATHLETES.find(a => a.id === Number(p.athleteId)) || ATHLETES[0];
-        return `<div class="flex items-center justify-between bg-slate-950/75 border border-slate-700/70 rounded-lg px-2.5 py-2 text-xs">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="w-3 h-3 rounded-full shrink-0" style="background:${p.colorHex}"></span>
-            <span class="font-bold text-white truncate">L${i + 1} • ${p.name}${p.peerId === this.myId ? ' (You)' : ''}</span>
-            <span class="text-[10px] text-slate-400 truncate">${ath.name}</span>
-          </div>
-          <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded ${p.ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">${p.ready ? 'READY' : 'WAIT'}</span>
-        </div>`;
-      }).join('');
+    const aiChk = document.getElementById('mp-fill-ai');
+    if (aiChk) {
+      aiChk.checked = this.fillWithAi;
+      aiChk.disabled = this.inRoom && !this.isHost;
     }
+
+    const capEl = document.getElementById('mp-cap-label');
+    if (capEl) capEl.textContent = `${this.players.length} / ${ev.lanes} Lanes`;
+
+    const listEl = document.getElementById('mp-roster-list');
+    if (listEl) {
+      if (!this.inRoom) {
+        listEl.innerHTML = `<div class="text-[11px] text-slate-400 italic py-2">Host a room or enter a room code to join a heat.</div>`;
+      } else {
+        listEl.innerHTML = this.players.map((p, i) => {
+          const ath = ATHLETES.find(a => a.id === Number(p.athleteId)) || ATHLETES[0];
+          return `<div class="flex items-center justify-between bg-slate-900/80 border border-white/10 rounded-lg px-2.5 py-2 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-3 h-3 rounded-full shrink-0 border border-white/40" style="background:${p.colorHex}"></span>
+              <span class="font-bold text-white truncate">L${i + 1} • ${p.name}${p.peerId === this.myId ? ' (You)' : ''}</span>
+              <span class="text-[10px] text-slate-400 truncate">${ath.name}</span>
+            </div>
+            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded ${p.ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">${p.ready ? 'READY' : 'WAIT'}</span>
+          </div>`;
+        }).join('');
+      }
+    }
+
+    if (this.inRoom) this.setStatus(this.roomCode || '...');
+    this.renderEventGrid();
+    this.renderColorGrid();
 
     const startBtn = document.getElementById('btn-mp-start');
     const readyBtn = document.getElementById('btn-mp-ready');
     const me = this.players.find(p => p.peerId === this.myId);
     if (readyBtn && me) readyBtn.textContent = me.ready ? 'Unready' : 'Ready Up';
     if (startBtn) {
-      startBtn.classList.toggle('hidden', !this.isHost);
       const allReady = this.players.length >= 1 && this.players.every(p => p.ready);
       startBtn.disabled = !allReady;
     }
@@ -6240,6 +6360,23 @@ window.onload = function () {
   MP.init();
   setupRaceScene();
   animate();
+};
+window.onload = function () {
+  initAppIconAndManifest(); 
+  initThreeWorld();
+  ensureEligibleSelections();
+  updateCreditsUI();
+  renderEventGrid();
+  renderCompLevelUI();
+  renderRelayLineupPanel();
+  renderTrackCosmeticGrid();
+  renderAthleteList();
+  updateFooterSummary();
+  bindUIEvents();
+  AccountAuth.init();
+  MP.init();
+  setupRaceScene();
+  animate();                
 };
 </script>
 </body>
