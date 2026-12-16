@@ -885,14 +885,14 @@ let activeCompLevel = 5;
 // 2. EVENT-SPECIFIC LACTIC ACID & FINGER-FATIGUE PHYSIOLOGY PROFILES
 // ============================================================================
 const LACTIC_PROFILES = {
-  ALACTIC:    { sweetSpot: [11.0, 14.5], fingerFatigueRate: 0.015, lacticRate: 0.14, overtapPenalty: 0.08, lacticSpeedImpact: 0.008 },
-  SHORT:      { sweetSpot: [10.0, 13.5], fingerFatigueRate: 0.022, lacticRate: 0.28, overtapPenalty: 0.14, lacticSpeedImpact: 0.012 },
-  GLYCOLYTIC: { sweetSpot: [8.8,  11.8], fingerFatigueRate: 0.028, lacticRate: 0.45, overtapPenalty: 0.22, lacticSpeedImpact: 0.019 },
-  ENDURANCE:  { sweetSpot: [7.8,  10.4], fingerFatigueRate: 0.032, lacticRate: 0.52, overtapPenalty: 0.28, lacticSpeedImpact: 0.024 },
-  LACTIC_MAX: { sweetSpot: [7.0,  9.5],  fingerFatigueRate: 0.036, lacticRate: 0.60, overtapPenalty: 0.34, lacticSpeedImpact: 0.029 },
-  RELAY_S:    { sweetSpot: [9.8,  13.2], fingerFatigueRate: 0.020, lacticRate: 0.26, overtapPenalty: 0.13, lacticSpeedImpact: 0.012 },
-  RELAY_M:    { sweetSpot: [8.6,  11.5], fingerFatigueRate: 0.026, lacticRate: 0.42, overtapPenalty: 0.21, lacticSpeedImpact: 0.018 },
-  RELAY_L:    { sweetSpot: [7.0,  9.4],  fingerFatigueRate: 0.034, lacticRate: 0.56, overtapPenalty: 0.31, lacticSpeedImpact: 0.027 }
+  ALACTIC:    { sweetSpot: [8.5, 11.5], fingerFatigueRate: 0.010, lacticRate: 0.10, overtapPenalty: 0.05, lacticSpeedImpact: 0.004 },
+  SHORT:      { sweetSpot: [7.5, 10.5], fingerFatigueRate: 0.014, lacticRate: 0.18, overtapPenalty: 0.08, lacticSpeedImpact: 0.006 },
+  GLYCOLYTIC: { sweetSpot: [6.2,  8.8], fingerFatigueRate: 0.016, lacticRate: 0.24, overtapPenalty: 0.11, lacticSpeedImpact: 0.008 },
+  ENDURANCE:  { sweetSpot: [5.5,  7.8], fingerFatigueRate: 0.017, lacticRate: 0.26, overtapPenalty: 0.13, lacticSpeedImpact: 0.009 },
+  LACTIC_MAX: { sweetSpot: [4.8,  7.0], fingerFatigueRate: 0.018, lacticRate: 0.28, overtapPenalty: 0.15, lacticSpeedImpact: 0.010 },
+  RELAY_S:    { sweetSpot: [7.4, 10.2], fingerFatigueRate: 0.013, lacticRate: 0.17, overtapPenalty: 0.08, lacticSpeedImpact: 0.006 },
+  RELAY_M:    { sweetSpot: [6.0,  8.6], fingerFatigueRate: 0.015, lacticRate: 0.23, overtapPenalty: 0.10, lacticSpeedImpact: 0.008 },
+  RELAY_L:    { sweetSpot: [4.8,  7.0], fingerFatigueRate: 0.017, lacticRate: 0.27, overtapPenalty: 0.14, lacticSpeedImpact: 0.009 }
 };
 
 // ============================================================================
@@ -4116,32 +4116,31 @@ function updateSimulation(dt) {
       }
       if (r.lactic > r.peakLactic) r.peakLactic = r.lactic;
 
-      // Cadence efficiency curve: hitting sweet-spot band reaches 1.00x calibrated PB speed;
-      // over-tapping above sweetMax causes stride-chop braking instead of superhuman overdrive
+            // Cadence efficiency curve: steady rhythm in the sweet spot reaches 0.99x–1.03x calibrated PB speed
       let cadenceEff = 0;
       if (currentCps > 0.2) {
         if (currentCps <= sweetMin) {
-          cadenceEff = Math.pow(currentCps / sweetMin, 0.92) * 0.965;
+          cadenceEff = Math.pow(currentCps / sweetMin, 0.82) * 0.99;
         } else if (currentCps <= sweetMax) {
-          cadenceEff = 0.965 + 0.035 * ((currentCps - sweetMin) / Math.max(0.5, sweetMax - sweetMin));
+          cadenceEff = 0.99 + 0.04 * ((currentCps - sweetMin) / Math.max(0.5, sweetMax - sweetMin));
         } else {
           const over = currentCps - sweetMax;
-          cadenceEff = Math.max(0.84, 1.0 - over * 0.024);
+          cadenceEff = Math.max(0.92, 1.03 - over * 0.015);
         }
       }
 
       const phaseMult = legProgress < 0.25
-        ? (0.96 + 0.04 * style.accelMult)
+        ? (0.98 + 0.04 * style.accelMult)
         : legProgress < 0.74
-          ? (0.985 + (style.topEndMult - 1.0) * 0.65)
-          : (0.975 + (style.lateFadeMult - 1.0) * 0.75);
+          ? (1.0 + (style.topEndMult - 1.0) * 0.65)
+          : (0.99 + (style.lateFadeMult - 1.0) * 0.75);
 
-      const lacticPenalty = Math.max(0, r.lactic - 2.6) * profile.lacticSpeedImpact * (1.28 - ath.lacticTol / 128);
-      const fatiguePenalty = (r.fatigue / 100) * 0.115;
+      const lacticPenalty = Math.min(0.09, Math.max(0, r.lactic - 4.5) * profile.lacticSpeedImpact * (1.22 - ath.lacticTol / 130));
+      const fatiguePenalty = (r.fatigue / 100) * 0.055;
 
       const targetSpeed = Math.max(
         0,
-        calPeakSpeed * phaseMult * cadenceEff * Math.max(0.62, 1 - lacticPenalty - fatiguePenalty)
+        calPeakSpeed * phaseMult * cadenceEff * Math.max(0.86, 1 - lacticPenalty - fatiguePenalty)
       );
 
       // Explosive block drive acceleration (0-14m) transitioning into top-end build (14-55m)
