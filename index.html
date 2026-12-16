@@ -4116,31 +4116,31 @@ function updateSimulation(dt) {
       }
       if (r.lactic > r.peakLactic) r.peakLactic = r.lactic;
 
-            // Cadence efficiency curve: steady rhythm in the sweet spot reaches 0.99x–1.03x calibrated PB speed
+            // Cadence efficiency curve: steady rhythm in the sweet spot reaches 0.955x–0.99x calibrated PB speed
       let cadenceEff = 0;
       if (currentCps > 0.2) {
         if (currentCps <= sweetMin) {
-          cadenceEff = Math.pow(currentCps / sweetMin, 0.82) * 0.99;
+          cadenceEff = Math.pow(currentCps / sweetMin, 0.90) * 0.955;
         } else if (currentCps <= sweetMax) {
-          cadenceEff = 0.99 + 0.04 * ((currentCps - sweetMin) / Math.max(0.5, sweetMax - sweetMin));
+          cadenceEff = 0.955 + 0.035 * ((currentCps - sweetMin) / Math.max(0.5, sweetMax - sweetMin));
         } else {
           const over = currentCps - sweetMax;
-          cadenceEff = Math.max(0.92, 1.03 - over * 0.015);
+          cadenceEff = Math.max(0.85, 0.99 - over * 0.022);
         }
       }
 
       const phaseMult = legProgress < 0.25
-        ? (0.98 + 0.04 * style.accelMult)
+        ? (0.95 + 0.04 * style.accelMult)
         : legProgress < 0.74
-          ? (1.0 + (style.topEndMult - 1.0) * 0.65)
-          : (0.99 + (style.lateFadeMult - 1.0) * 0.75);
+          ? (0.98 + (style.topEndMult - 1.0) * 0.65)
+          : (0.97 + (style.lateFadeMult - 1.0) * 0.75);
 
-      const lacticPenalty = Math.min(0.09, Math.max(0, r.lactic - 4.5) * profile.lacticSpeedImpact * (1.22 - ath.lacticTol / 130));
-      const fatiguePenalty = (r.fatigue / 100) * 0.055;
+      const lacticPenalty = Math.min(0.20, Math.max(0, r.lactic - 3.0) * profile.lacticSpeedImpact * (1.26 - ath.lacticTol / 128));
+      const fatiguePenalty = (r.fatigue / 100) * 0.10;
 
       const targetSpeed = Math.max(
         0,
-        calPeakSpeed * phaseMult * cadenceEff * Math.max(0.86, 1 - lacticPenalty - fatiguePenalty)
+        calPeakSpeed * phaseMult * cadenceEff * Math.max(0.70, 1 - lacticPenalty - fatiguePenalty)
       );
 
       // Explosive block drive acceleration (0-14m) transitioning into top-end build (14-55m)
